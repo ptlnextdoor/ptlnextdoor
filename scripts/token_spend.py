@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compute lifetime AI token spend from local Claude Code and Codex logs.
+"""Compute lifetime AI token spend from local agent logs (Claude Code, Codex, jcode, Grok CLI,
+claude-mem, and the omp stats db on the agent server).
 
 Keeps a ledger in ~/Library/Application Support/token-spend/ledger.json that
 only ever grows, and publishes aggregate totals (no log content) to
@@ -133,6 +134,37 @@ def scan_omp():
     return days
 
 
+def scan_grok(home):
+    """Per UTC day {all, fresh} from Grok CLI session usage events (one per turn)."""
+    days = {}
+    for path in glob.glob(os.path.join(home, ".grok", "sessions", "*", "*", "updates.jsonl")):
+        day = datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).strftime("%Y-%m-%d")
+        for o in read_json_lines(path, '"outputTokens"'):
+            u = ((o.get("params") or {}).get("update") or {}).get("usage")
+            if isinstance(u, dict):
+                _day_add(days, day, u.get("totalTokens") or 0, u.get("cachedReadTokens") or 0)
+    return days
+
+
+def scan_claude_mem(home):
+    """Per UTC day tokens the claude-mem note-taker spent writing observations and summaries."""
+    import sqlite3
+    path = os.path.join(home, ".claude-mem", "claude-mem.db")
+    days = {}
+    if not os.path.exists(path):
+        return days
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        for table in ("observations", "session_summaries"):
+            for day, n in con.execute(f"select substr(created_at,1,10), sum(discovery_tokens) from {table} group by 1"):
+                if day and n:
+                    _day_add(days, day, int(n), 0)
+        con.close()
+    except sqlite3.Error:
+        pass
+    return days
+
+
 def codex_day(rel_path):
     m = re.search(r"(\d{4})/(\d{2})/(\d{2})/", rel_path)
     if m:
@@ -260,7 +292,7 @@ def summarize(ledger):
         "codex": {"all": 0, "fresh": 0},
     }
     days = [base["since"]] if base.get("since") else []
-    for name in ("claude", "jcode", "omp"):
+    for name in ("claude", "jcode", "omp", "grok", "claude_mem"):
         for day, counts in ledger.get(name, {}).items():
             days.append(day)
             if day <= through:
@@ -285,7 +317,8 @@ def summarize(ledger):
 def compute(home, ledger_path, published=None):
     ledger = load_ledger(ledger_path)
     update_ledger(ledger, scan_claude(home), scan_codex(home), scan_stats_cache(home),
-                  {"jcode": scan_jcode(home), "omp": scan_omp()})
+                  {"jcode": scan_jcode(home), "omp": scan_omp(), "grok": scan_grok(home),
+                   "claude_mem": scan_claude_mem(home)})
     result = summarize(ledger)
     # Counting less than what is published means the ledger was lost and rebuilt from
     # fewer logs. Start from the published total so uploads resume with the next day's usage.
