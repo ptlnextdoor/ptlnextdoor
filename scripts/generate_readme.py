@@ -385,7 +385,7 @@ def sec_activity(w, ctx, data):
 
 def sec_langs(w, ctx, data):
     p = ctx.p
-    o = [head(P, "LANGUAGES", "by bytes", p)]
+    o = [head(P, "LANGUAGES", "by lines", p)]
     for i, (name, v) in enumerate(data["langs"]):
         y = 45 + i * 24
         bx = P + 96
@@ -617,10 +617,72 @@ def fetch_pr_nodes(gql, login=LOGIN):
         after = conn["pageInfo"]["endCursor"]
 
 
-def aggregate_langs(repos, top=6):
-    """Sum language bytes over owned non-fork repos; top N as [name, percent]."""
+EXT_LANG = {
+    ".py": "Python", ".ipynb": "Jupyter Notebook", ".ts": "TypeScript", ".tsx": "TypeScript",
+    ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
+    ".rs": "Rust", ".go": "Go", ".swift": "Swift", ".c": "C", ".h": "C", ".cpp": "C++", ".cc": "C++",
+    ".hpp": "C++", ".cu": "CUDA", ".java": "Java", ".kt": "Kotlin", ".rb": "Ruby", ".sh": "Shell",
+    ".bash": "Shell", ".zsh": "Shell", ".html": "HTML", ".css": "CSS", ".scss": "SCSS", ".tex": "TeX",
+    ".lua": "Lua", ".zig": "Zig", ".sql": "SQL", ".m": "MATLAB", ".r": "R", ".jl": "Julia",
+    ".vue": "Vue", ".svelte": "Svelte", ".dart": "Dart", ".cs": "C#", ".php": "PHP",
+}
+SKIP_DIRS = {".git", "node_modules", "vendor", "dist", "build", "out", ".next", "target", "__pycache__", "site-packages", ".venv", "venv"}
+MAX_FILE = 1_000_000  # bigger files are almost always generated or vendored
+
+
+def file_lines(path, ext):
+    """Non-blank lines; notebooks count only their code cells."""
+    try:
+        if ext == ".ipynb":
+            nb = json.loads(Path(path).read_text(encoding="utf-8", errors="ignore"))
+            return sum(
+                sum(1 for ln in (c.get("source") if isinstance(c.get("source"), list) else str(c.get("source", "")).splitlines()) if str(ln).strip())
+                for c in nb.get("cells", []) if c.get("cell_type") == "code"
+            )
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            return sum(1 for ln in fh if ln.strip())
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def count_lines(root):
+    """{language: non-blank lines} under root, skipping vendored, generated and minified files."""
+    import os
     sizes = {}
-    for repo in repos:
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for fn in filenames:
+            ext = os.path.splitext(fn)[1].lower()
+            lang = EXT_LANG.get(ext)
+            path = os.path.join(dirpath, fn)
+            if not lang or ".min." in fn or os.path.getsize(path) > MAX_FILE:
+                continue
+            sizes[lang] = sizes.get(lang, 0) + file_lines(path, ext)
+    return sizes
+
+
+def repo_line_counts(repos, token=None):
+    """Shallow-clone each owned non-fork repo and count lines; {} if git fails everywhere."""
+    import subprocess
+    import tempfile
+    sizes = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, repo in enumerate(r for r in repos if not r.get("isFork")):
+            dest = f"{tmp}/{i}"
+            url = f"https://github.com/{repo['nameWithOwner']}.git"
+            ok = subprocess.run(["git", "clone", "-q", "--depth", "1", url, dest],
+                                capture_output=True, timeout=300).returncode == 0
+            if not ok:
+                continue
+            for lang, n in count_lines(dest).items():
+                sizes[lang] = sizes.get(lang, 0) + n
+    return sizes
+
+
+def aggregate_langs(repos, top=6, lines=None):
+    """Top N languages as [name, percent], by lines when counted, else by GitHub's byte sizes."""
+    sizes = dict(lines or {})
+    for repo in repos if not sizes else []:
         if repo.get("isFork"):
             continue
         for edge in (repo.get("languages") or {}).get("edges", []):
@@ -660,7 +722,8 @@ def build_data(token, fallback=None, now=None):
     all_days, total = graph.fetch_all_contributions()
     total, streak, best = graph.compute_streak_stats(all_days, total)
     gql = GraphQL(token, fallback)
-    langs = aggregate_langs(fetch_repos(gql))
+    repos = fetch_repos(gql)
+    langs = aggregate_langs(repos, lines=repo_line_counts(repos))
     oss = aggregate_prs(fetch_pr_nodes(gql))
     tokens = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
     return {
