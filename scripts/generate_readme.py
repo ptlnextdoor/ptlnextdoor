@@ -24,6 +24,8 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+STACK_PATH = ROOT / "data" / "stack.json"
+TOKENS_PATH = ROOT / "data" / "tokens.json"
 OUT_PATH = ROOT / "assets" / "readme.svg"
 GRAPH_SCRIPT = ROOT / "scripts" / "generate-contribution-graph.py"
 
@@ -180,8 +182,33 @@ def rect(x, y, w, h, fill, inner=""):
         else f'<rect x="{_n(x)}" y="{_n(y)}" width="{_n(w)}" height="{_n(h)}" fill="{fill}"/>'
 
 
+def short(n):
+    for div, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if n >= div:
+            s = to_fixed(n / div, 1)
+            return (s[:-2] if s.endswith(".0") else s) + suffix
+    return str(n)
+
+
+def human(n):
+    if n >= 1e9:
+        return to_fixed(n / 1e9, 2) + " billion"
+    if n >= 1e6:
+        return to_fixed(n / 1e6, 2) + " million"
+    return fmt(n)
+
+
 def stars(n):
     return (to_fixed(n / 1000, 1) + "k" if n >= 1000 else str(n)) + "★"
+
+
+def next_milestone(n):
+    for e in range(16):
+        for m in (1, 2, 5):
+            v = m * 10 ** e
+            if v > n:
+                return v
+    return n or 1
 
 
 def defs(ctx):
@@ -273,6 +300,20 @@ def chart(x, y, w, h, data, ctx):
     )
 
 
+# ---------- logos (pre-cut in data/stack.json, one cell = 1px) ----------
+def icon(it, x, y, size):
+    top = y + (size - it["h"]) / 2
+    out = []
+    for layer in it["layers"]:
+        solid = runs(layer["rows"], x, top, 1, "#")
+        soft = runs(layer["rows"], x, top, 1, "+")
+        if solid:
+            out.append(f'<path fill="#{layer["color"]}" d="{solid}"/>')
+        if soft:
+            out.append(f'<path fill="#{layer["color"]}" fill-opacity=".45" d="{soft}"/>')
+    return "".join(out)
+
+
 # ---------- sections: each returns (height, svg) ----------
 def sec_header(w, ctx, data):
     p, uid = ctx.p, ctx.id
@@ -289,6 +330,31 @@ def sec_header(w, ctx, data):
     o.append(px_text(name, P, ny, s, p.ink, f"url(#{uid}-sh)"))
     o.append(rect(P + px_width(name, s) + 2 * s, ny, 3 * s, 7 * s, p.ink, BLINK if MOTION else ""))
     return ny + 7 * s + 28, "".join(o)
+
+
+def sec_stack(w, ctx, data):
+    p = ctx.p
+    stack = data["stack"]
+    sz, g, sep = stack["size"], 10, 30
+    rows = stack["rows"]
+    count = sum(len(grp) for row in rows for grp in row)
+    o = [head(P, "STACK", f"{count} tools", p)]
+    y = 44
+    for row in rows:
+        total = 0
+        for i, grp in enumerate(row):
+            total += sum(it["w"] for it in grp) + (len(grp) - 1) * g + (sep if i else 0)
+        x = jsround((w - total) / 2)
+        for i, grp in enumerate(row):
+            if i:
+                o.append(T(x + sep / 2, y + sz / 2 + 4, "·", size=13, fill=p.dim, anchor="middle"))
+                x += sep
+            for it in grp:
+                o.append(icon(it, x, y, sz))
+                x += it["w"] + g
+            x -= g
+        y += sz + 16
+    return y + 8, "".join(o)
 
 
 def sec_activity(w, ctx, data):
@@ -352,6 +418,30 @@ def sec_oss(w, ctx, data):
     return 198, "".join(o)
 
 
+def sec_tokens(w, ctx, data):
+    p, uid = ctx.p, ctx.id
+    tk = data["tokens"]
+    t = max(0, jsround(tk["total"] or 0))
+    text = fmt(t)
+    o = [head(P, "ESTIMATED TOKEN SPEND", f"since {tk['since']} · synced {tk['synced']}", p)]
+    s = 5
+    limit = w * 0.62 if w > 500 else w - 2 * P
+    while s > 2 and px_width(text, s) > limit:
+        s -= 1
+    ny = 42
+    nw = px_width(text, s)
+    o.append(px_text(text, P, ny, s, p.ink, f"url(#{uid}-sh)"))
+    if w > 500:
+        o.append(T(P + nw + 26, ny + 7 * s / 2 + 5, f"≈ {human(t)} tokens", size=13, fill=p.mid))
+    else:
+        o.append(T(P, ny + 7 * s + 22, f"≈ {human(t)} tokens", size=12, fill=p.mid))
+    ms = next_milestone(t)
+    by = math.ceil((ny + 7 * s + (18 if w > 500 else 36)) / 3) * 3
+    o.append(bar(P, by, w - 2 * P - 116, 15, t / ms, ctx))
+    o.append(T(w - P, by + 14, f"{short(t)}/{short(ms)}", size=17, fill=p.ink, anchor="end"))
+    return by + 15 + 22, "".join(o)
+
+
 def sec_footer(w, ctx, data):
     p = ctx.p
     stamp = data["generated_at"].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M utc")
@@ -390,8 +480,10 @@ def render(data):
     w = WIDTH
     secs = [
         sec_header(w, ctx, data),
+        sec_stack(w, ctx, data),
         sec_activity(w, ctx, data),
         two_col(w, ctx, data, sec_langs, sec_oss),
+        sec_tokens(w, ctx, data),
         sec_footer(w, ctx, data),
     ]
     y = 0
@@ -405,6 +497,9 @@ def render(data):
 
 
 # ---------- data ----------
+def load_stack():
+    return json.loads(STACK_PATH.read_text(encoding="utf-8"))
+
 
 def load_graph_module():
     spec = importlib.util.spec_from_file_location("generate_contribution_graph", GRAPH_SCRIPT)
@@ -419,6 +514,11 @@ def month_day(iso, tz=None):
     if tz:
         d = d.astimezone(ZoneInfo(tz))
     return f"{d:%b} {d.day}".lower()
+
+
+def month_year(iso):
+    d = datetime.fromisoformat(iso)
+    return f"{d:%b %Y}".lower()
 
 
 class GraphQL:
@@ -562,6 +662,7 @@ def build_data(token, fallback=None, now=None):
     gql = GraphQL(token, fallback)
     langs = aggregate_langs(fetch_repos(gql))
     oss = aggregate_prs(fetch_pr_nodes(gql))
+    tokens = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
     return {
         "login": LOGIN,
         "name": NAME,
@@ -572,6 +673,12 @@ def build_data(token, fallback=None, now=None):
         "days": [c for _, c in days],
         "langs": langs,
         "oss": oss,
+        "tokens": {
+            "total": tokens["total"],
+            "since": month_year(tokens["since"]),
+            "synced": month_day(tokens["updated"], LOCAL_TZ),
+        },
+        "stack": load_stack(),
         "generated_at": now,
     }
 
@@ -586,13 +693,14 @@ FIXTURE = {
         ["rocketride-org/rocketride-server", 17334, 81], ["run-llama/llama_index", 52344, 3], ["better-auth/better-auth", 30120, 3],
         ["c15t/c15t", 1919, 2], ["modelcontextprotocol/servers", 90653, 1], ["InsForge/InsForge", 13025, 1], ["qdrant/landing_page", 60, 1],
     ],
+    "tokens": {"total": 75846214525, "since": "dec 2025", "synced": "sep 29"},
     "generated_at": datetime(2026, 9, 29, 20, 0, tzinfo=timezone.utc),
 }
 
 
 def fixture_data():
     data = dict(FIXTURE)
-    data.update(login=LOGIN, name=NAME)
+    data.update(login=LOGIN, name=NAME, stack=load_stack())
     return data
 
 
@@ -600,11 +708,14 @@ def summary(data):
     days = data["days"]
     langs = ", ".join(f"{n} {to_fixed(v, 1)}%" for n, v in data["langs"])
     oss = ", ".join(f"{repo} {n} ({st}★)" for repo, st, n in data["oss"])
+    tk = data["tokens"]
     return "\n".join([
         f"contributions: {data['total']:,} total, streak {data['streak']}, best {data['best']}, "
         f"{sum(days):,} in the last {len(days)} days from {data['days_from']}",
         f"languages: {langs}",
         f"merged prs: {sum(r[2] for r in data['oss'])} across {len(data['oss'])} repos: {oss}",
+        f"tokens: {tk['total']:,} since {tk['since']}, synced {tk['synced']}",
+        f"stack: {sum(len(g) for row in data['stack']['rows'] for g in row)} tools",
     ])
 
 

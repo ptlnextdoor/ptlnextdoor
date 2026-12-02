@@ -3,9 +3,10 @@ name: Update README card
 on:
   schedule:
     - cron: "0 */6 * * *"
+  # The Mac's token job commits data/tokens.json; redraw right away instead of waiting for the next cron
   push:
     branches: [main]
-    paths: [scripts/generate_readme.py, scripts/generate-contribution-graph.py]
+    paths: [data/tokens.json]
   workflow_dispatch:
 
 permissions:
@@ -40,9 +41,9 @@ jobs:
           git commit -m "Update README card"
           # Cache-bust: update the README image URL with a fresh timestamp
           TIMESTAMP=$(date +%s)
-          sed -i -E "s|(assets/readme\.svg)(\?t=[0-9]+)?|\1?t=${TIMESTAMP}|g" README.md
+          sed -i -E "s|(raw\.githubusercontent\.com/ptlnextdoor/ptlnextdoor/main/assets/readme\.svg)(\?t=[0-9]+)?|\1?t=${TIMESTAMP}|g" README.md
           git add README.md
           git diff --staged --quiet || git commit -m "Bust CDN cache for SVG assets"
-          # The waka workflow can push to main while this job runs
+          # A token upload from the Mac can land while this job runs
           git pull --rebase
           git push

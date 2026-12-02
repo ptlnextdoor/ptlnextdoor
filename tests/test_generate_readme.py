@@ -39,9 +39,10 @@ class FixtureRenderTests(unittest.TestCase):
 
     def test_sections_and_values_present(self):
         for text in (
-            "CONTRIBUTIONS", "1,738 in the last 31 days", "TOTALS",
+            "STACK", "28 tools", "CONTRIBUTIONS", "1,738 in the last 31 days", "TOTALS",
             "LANGUAGES", "OPEN SOURCE", "7 public repos with 50+ stars",
-            "2/109", "aug 30", "today", "last sync 2026-09-29 20:00 utc",
+            "ESTIMATED TOKEN SPEND", "since dec 2025 · synced sep 29", "≈ 75.85 billion tokens",
+            "75.8B/100B", "2/109", "aug 30", "today", "last sync 2026-09-29 20:00 utc",
             "rocketride-org/", "17.3k★", "52.3k★", "13.0k★", "60★",
         ):
             self.assertIn(text, self.svg, text)
@@ -105,7 +106,20 @@ class PixelFontTests(unittest.TestCase):
 
 
 class NumberFormattingTests(unittest.TestCase):
-    def test_stars(self):
+    def test_next_milestone(self):
+        cases = [(0, 1), (1, 2), (2, 5), (5, 10), (7, 10), (10, 20), (99, 100), (150, 200),
+                 (499, 500), (500, 1000), (75846214525, 100000000000)]
+        for n, want in cases:
+            self.assertEqual(MODULE.next_milestone(n), want, n)
+
+    def test_short_human_stars(self):
+        self.assertEqual(MODULE.short(75846214525), "75.8B")
+        self.assertEqual(MODULE.short(100000000000), "100B")
+        self.assertEqual(MODULE.short(2500000), "2.5M")
+        self.assertEqual(MODULE.short(999), "999")
+        self.assertEqual(MODULE.human(75846214525), "75.85 billion")
+        self.assertEqual(MODULE.human(2501109232), "2.50 billion")
+        self.assertEqual(MODULE.human(1234), "1,234")
         self.assertEqual(MODULE.stars(17334), "17.3k★")
         self.assertEqual(MODULE.stars(13025), "13.0k★")
         self.assertEqual(MODULE.stars(60), "60★")
@@ -120,6 +134,7 @@ class NumberFormattingTests(unittest.TestCase):
 
     def test_month_labels(self):
         self.assertEqual(MODULE.month_day("2026-08-30"), "aug 30")
+        self.assertEqual(MODULE.month_year("2025-12-26"), "dec 2025")
         # 20:00 UTC is still the 29th in Los Angeles; 06:00 UTC on the 30th is not.
         self.assertEqual(MODULE.month_day("2026-09-29T20:00:00Z", "America/Los_Angeles"), "sep 29")
         self.assertEqual(MODULE.month_day("2026-09-30T06:00:00Z", "America/Los_Angeles"), "sep 29")
