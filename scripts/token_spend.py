@@ -333,12 +333,15 @@ def compute(home, ledger_path, published=None):
 
 
 def recent_per_day(ledger, now):
-    """Mean tokens per day over the RATE_DAYS full UTC days before now, from every ledger source."""
+    """Mean tokens per day over the RATE_DAYS full UTC days before now, or None until the ledger covers them."""
     end = now.strftime("%Y-%m-%d")
     start = (now - timedelta(days=RATE_DAYS)).strftime("%Y-%m-%d")
-    total = sum(c["all"] for name in DAY_SOURCES for day, c in ledger.get(name, {}).items() if start <= day < end)
-    total += sum(c["all"] for c in ledger.get("codex", {}).values() if start <= (c.get("day") or "") < end)
-    return int(total) // RATE_DAYS
+    dated = [(day, c["all"]) for name in DAY_SOURCES for day, c in ledger.get(name, {}).items()]
+    # A Codex session gets no day only when its file name and path carry no date, so no window can hold it
+    dated += [(c["day"], c["all"]) for c in ledger.get("codex", {}).values() if c.get("day")]
+    if not dated or min(day for day, _ in dated) > start:
+        return None
+    return int(sum(n for day, n in dated if start <= day < end)) // RATE_DAYS
 
 
 def build_output(totals, since, per_day, now=None):

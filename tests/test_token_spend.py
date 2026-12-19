@@ -234,6 +234,9 @@ class TokenSpendTests(unittest.TestCase):
         now = datetime(2026, 12, 18, 21, 0, tzinfo=timezone.utc)
         # Window is 2026-11-18 through 2026-12-17; today and older days are left out
         self.assertEqual(MODULE.recent_per_day(ledger, now), (600 + 300 + 1500 + 600) // 30)
+        # A ledger younger than the window gives no rate instead of an understated one
+        self.assertIsNone(MODULE.recent_per_day({"claude": {"2026-12-01": {"all": 9000, "fresh": 1}}}, now))
+        self.assertIsNone(MODULE.recent_per_day({}, now))
 
     def test_default_ledger_lives_under_home(self):
         out = io.StringIO()
