@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 REPO = "ptlnextdoor/ptlnextdoor"
 BRANCH = "main"
@@ -30,6 +30,8 @@ GH_FALLBACKS = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
 SYSTEM_PYTHON = "/usr/bin/python3"
 LEDGER_VERSION = 1
 CODEX_FIELDS = ("total_tokens", "cached_input_tokens")
+DAY_SOURCES = ("claude", "jcode", "omp", "grok", "claude_mem")
+RATE_DAYS = 30
 
 
 def support_dir(home):
@@ -292,7 +294,7 @@ def summarize(ledger):
         "codex": {"all": 0, "fresh": 0},
     }
     days = [base["since"]] if base.get("since") else []
-    for name in ("claude", "jcode", "omp", "grok", "claude_mem"):
+    for name in DAY_SOURCES:
         for day, counts in ledger.get(name, {}).items():
             days.append(day)
             if day <= through:
@@ -330,13 +332,26 @@ def compute(home, ledger_path, published=None):
     return result
 
 
-def build_output(totals, since, now=None):
+def recent_per_day(ledger, now):
+    """Mean tokens per day over the RATE_DAYS full UTC days before now, or None until the ledger covers them."""
+    end = now.strftime("%Y-%m-%d")
+    start = (now - timedelta(days=RATE_DAYS)).strftime("%Y-%m-%d")
+    dated = [(day, c["all"]) for name in DAY_SOURCES for day, c in ledger.get(name, {}).items()]
+    # A Codex session gets no day only when its file name and path carry no date, so no window can hold it
+    dated += [(c["day"], c["all"]) for c in ledger.get("codex", {}).values() if c.get("day")]
+    if not dated or min(day for day, _ in dated) > start:
+        return None
+    return int(sum(n for day, n in dated if start <= day < end)) // RATE_DAYS
+
+
+def build_output(totals, since, per_day, now=None):
     now = now or datetime.now(timezone.utc)
     return {
         "total": int(totals["all"]),
         "fresh": int(totals["fresh"]),
         "since": since,
         "updated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "per_day": per_day,
     }
 
 
@@ -474,7 +489,8 @@ def main(argv=None):
         published = fetch_published(gh)
     sources, totals, since = compute(home, ledger_path, published and published[1])
     print(summary_line(sources, totals, since))
-    output = build_output(totals, since)
+    now = datetime.now(timezone.utc)
+    output = build_output(totals, since, recent_per_day(load_ledger(ledger_path), now), now)
     if args.write:
         write_output(output, args.write)
     if args.upload:

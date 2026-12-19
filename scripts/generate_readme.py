@@ -423,7 +423,8 @@ def sec_tokens(w, ctx, data):
     tk = data["tokens"]
     t = max(0, jsround(tk["total"] or 0))
     text = fmt(t)
-    o = [head(P, "ESTIMATED TOKEN SPEND", f"since {tk['since']} · synced {tk['synced']}", p)]
+    rate = f" · 30-day avg ≈ {human(tk['per_day'])}/day" if tk.get("per_day") is not None else ""
+    o = [head(P, "ESTIMATED TOKEN SPEND", f"since {tk['since']} · synced {tk['synced']}{rate}", p)]
     s = 5
     limit = w * 0.62 if w > 500 else w - 2 * P
     while s > 2 and px_width(text, s) > limit:
@@ -740,6 +741,7 @@ def build_data(token, fallback=None, now=None):
             "total": tokens["total"],
             "since": month_year(tokens["since"]),
             "synced": month_day(tokens["updated"], LOCAL_TZ),
+            "per_day": tokens.get("per_day"),
         },
         "stack": load_stack(),
         "generated_at": now,
