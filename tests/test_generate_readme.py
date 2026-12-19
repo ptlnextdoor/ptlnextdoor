@@ -54,6 +54,12 @@ class FixtureRenderTests(unittest.TestCase):
         self.assertIn('attributeName="opacity" values="1;0"', self.svg)
         self.assertIn('<clipPath id="k1-rev">', self.svg)
 
+    def test_token_rate_shows_zero_and_hides_when_missing(self):
+        data = MODULE.fixture_data()
+        data["tokens"] = {**data["tokens"], "per_day": 0}
+        self.assertIn("synced sep 29 · 30-day avg ≈ 0/day", MODULE.render(data))
+        self.assertNotIn("/day", self.svg)
+
     def test_oss_rows_capped_at_seven(self):
         data = MODULE.fixture_data()
         data["oss"] = data["oss"] + [["extra/one", 999, 1], ["extra/two", 999, 1]]
