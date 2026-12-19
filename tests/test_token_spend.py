@@ -7,6 +7,7 @@ import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -217,11 +218,22 @@ class TokenSpendTests(unittest.TestCase):
         self.assertTrue(text.endswith("}\n"))
         self.assertEqual(text, json.dumps(json.loads(text), indent=2) + "\n")
         data = json.loads(text)
-        self.assertEqual(list(data), ["total", "fresh", "since", "updated"])
+        self.assertEqual(list(data), ["total", "fresh", "since", "updated", "per_day"])
         self.assertEqual(data["total"], 40)
         self.assertEqual(data["fresh"], 26)
         self.assertEqual(data["since"], "2025-12-26")
         self.assertRegex(data["updated"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+    def test_per_day_is_the_mean_of_the_30_full_days_before_now(self):
+        ledger = {
+            "claude": {"2026-11-17": {"all": 9000, "fresh": 1}, "2026-11-18": {"all": 600, "fresh": 1},
+                       "2026-12-17": {"all": 300, "fresh": 1}, "2026-12-18": {"all": 9000, "fresh": 1}},
+            "omp": {"2026-12-01": {"all": 1500, "fresh": 1}},
+            "codex": {"a": {"all": 600, "fresh": 1, "day": "2026-12-10"}, "b": {"all": 9000, "fresh": 1}},
+        }
+        now = datetime(2026, 12, 18, 21, 0, tzinfo=timezone.utc)
+        # Window is 2026-11-18 through 2026-12-17; today and older days are left out
+        self.assertEqual(MODULE.recent_per_day(ledger, now), (600 + 300 + 1500 + 600) // 30)
 
     def test_default_ledger_lives_under_home(self):
         out = io.StringIO()
