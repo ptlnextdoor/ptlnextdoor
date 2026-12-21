@@ -1,3 +1,3 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/ptlnextdoor/ptlnextdoor/main/assets/readme.svg?t=1797860728" alt="Aayushya Patel: tech stack, GitHub contributions, top languages, merged open source PRs, and estimated AI token spend" />
+  <img src="https://raw.githubusercontent.com/ptlnextdoor/ptlnextdoor/main/assets/readme.svg?t=1797892255" alt="Aayushya Patel: tech stack, GitHub contributions, top languages, merged open source PRs, and estimated AI token spend" />
 </p>
