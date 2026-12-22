@@ -424,13 +424,24 @@ def sec_oss(w, ctx, data):
     return 198, "".join(o)
 
 
+def sec_rate(w, ctx, data):
+    p = ctx.p
+    per_day = data["tokens"]["per_day"]
+    text = f"1 billion every {per_billion(per_day)}"
+    s = 5
+    o = [
+        head(P, "AI TOKENS I BURN", f"{human(per_day)} a day, 30 day average", p),
+        px_text(text, P, 42, s, p.ink, f"url(#{ctx.id}-sh)"),
+    ]
+    return 42 + 7 * s + 24, "".join(o)
+
+
 def sec_tokens(w, ctx, data):
     p, uid = ctx.p, ctx.id
     tk = data["tokens"]
     t = max(0, jsround(tk["total"] or 0))
     text = fmt(t)
-    rate = f" · 1 billion every {per_billion(tk['per_day'])}" if tk.get("per_day") else ""
-    o = [head(P, "ESTIMATED TOKEN SPEND", f"since {tk['since']} · synced {tk['synced']}{rate}", p)]
+    o = [head(P, "ESTIMATED TOKEN SPEND", f"since {tk['since']} · synced {tk['synced']}", p)]
     s = 5
     limit = w * 0.62 if w > 500 else w - 2 * P
     while s > 2 and px_width(text, s) > limit:
@@ -487,6 +498,7 @@ def render(data):
     w = WIDTH
     secs = [
         sec_header(w, ctx, data),
+        *([sec_rate(w, ctx, data)] if data["tokens"].get("per_day") else []),
         sec_stack(w, ctx, data),
         sec_activity(w, ctx, data),
         two_col(w, ctx, data, sec_langs, sec_oss),
