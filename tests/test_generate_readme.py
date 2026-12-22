@@ -58,10 +58,12 @@ class FixtureRenderTests(unittest.TestCase):
         data = MODULE.fixture_data()
         for per_day, text in ((1_333_568_000, "18 hours"), (400_000_000, "2.5 days")):
             data["tokens"] = {**data["tokens"], "per_day": per_day}
-            self.assertIn(f"synced sep 29 · 1 billion every {text}", MODULE.render(data))
+            svg = MODULE.render(data)
+            self.assertIn("AI TOKENS I BURN", svg)
+            self.assertIn(MODULE.px_path(f"1 billion every {text}", MODULE.P, 42, 5), svg)
         for missing in (0, None):
             data["tokens"] = {**data["tokens"], "per_day": missing}
-            self.assertNotIn("billion every", MODULE.render(data))
+            self.assertNotIn("AI TOKENS I BURN", MODULE.render(data))
 
     def test_oss_rows_capped_at_seven(self):
         data = MODULE.fixture_data()
