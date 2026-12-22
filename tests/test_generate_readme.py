@@ -54,6 +54,15 @@ class FixtureRenderTests(unittest.TestCase):
         self.assertIn('attributeName="opacity" values="1;0"', self.svg)
         self.assertIn('<clipPath id="k1-rev">', self.svg)
 
+    def test_token_rate_reads_as_time_per_billion(self):
+        data = MODULE.fixture_data()
+        for per_day, text in ((1_333_568_000, "18 hours"), (400_000_000, "2.5 days")):
+            data["tokens"] = {**data["tokens"], "per_day": per_day}
+            self.assertIn(f"synced sep 29 · 1 billion every {text}", MODULE.render(data))
+        for missing in (0, None):
+            data["tokens"] = {**data["tokens"], "per_day": missing}
+            self.assertNotIn("billion every", MODULE.render(data))
+
     def test_oss_rows_capped_at_seven(self):
         data = MODULE.fixture_data()
         data["oss"] = data["oss"] + [["extra/one", 999, 1], ["extra/two", 999, 1]]

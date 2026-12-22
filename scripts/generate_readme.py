@@ -198,6 +198,12 @@ def human(n):
     return fmt(n)
 
 
+def per_billion(per_day):
+    """How long one billion tokens lasts at this daily rate."""
+    hours = 24e9 / per_day
+    return f"{jsround(hours)} hours" if hours < 47.5 else f"{to_fixed(hours / 24, 1)} days"
+
+
 def stars(n):
     return (to_fixed(n / 1000, 1) + "k" if n >= 1000 else str(n)) + "★"
 
@@ -423,7 +429,8 @@ def sec_tokens(w, ctx, data):
     tk = data["tokens"]
     t = max(0, jsround(tk["total"] or 0))
     text = fmt(t)
-    o = [head(P, "ESTIMATED TOKEN SPEND", f"since {tk['since']} · synced {tk['synced']}", p)]
+    rate = f" · 1 billion every {per_billion(tk['per_day'])}" if tk.get("per_day") else ""
+    o = [head(P, "ESTIMATED TOKEN SPEND", f"since {tk['since']} · synced {tk['synced']}{rate}", p)]
     s = 5
     limit = w * 0.62 if w > 500 else w - 2 * P
     while s > 2 and px_width(text, s) > limit:
@@ -740,6 +747,7 @@ def build_data(token, fallback=None, now=None):
             "total": tokens["total"],
             "since": month_year(tokens["since"]),
             "synced": month_day(tokens["updated"], LOCAL_TZ),
+            "per_day": tokens.get("per_day"),
         },
         "stack": load_stack(),
         "generated_at": now,
