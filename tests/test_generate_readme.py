@@ -54,16 +54,13 @@ class FixtureRenderTests(unittest.TestCase):
         self.assertIn('attributeName="opacity" values="1;0"', self.svg)
         self.assertIn('<clipPath id="k1-rev">', self.svg)
 
-    def test_token_rate_reads_as_time_per_billion(self):
+    def test_token_rate_shows_per_day(self):
         data = MODULE.fixture_data()
-        for per_day, text in ((1_333_568_000, "18 hours"), (400_000_000, "2.5 days")):
-            data["tokens"] = {**data["tokens"], "per_day": per_day}
-            svg = MODULE.render(data)
-            self.assertIn("AI TOKENS I BURN", svg)
-            self.assertIn(MODULE.px_path(f"1 billion every {text}", MODULE.P, 42, 5), svg)
-        for missing in (0, None):
+        data["tokens"] = {**data["tokens"], "per_day": 1_404_518_846}
+        self.assertIn(">1.40B tokens/day<", MODULE.render(data))
+        for missing in (None, 0):
             data["tokens"] = {**data["tokens"], "per_day": missing}
-            self.assertNotIn("AI TOKENS I BURN", MODULE.render(data))
+            self.assertNotIn("tokens/day", MODULE.render(data))
 
     def test_oss_rows_capped_at_seven(self):
         data = MODULE.fixture_data()
