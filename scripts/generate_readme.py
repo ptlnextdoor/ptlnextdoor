@@ -198,12 +198,6 @@ def human(n):
     return fmt(n)
 
 
-def per_billion(per_day):
-    """How long one billion tokens lasts at this daily rate."""
-    hours = 24e9 / per_day
-    return f"{jsround(hours)} hours" if hours < 47.5 else f"{to_fixed(hours / 24, 1)} days"
-
-
 def stars(n):
     return (to_fixed(n / 1000, 1) + "k" if n >= 1000 else str(n)) + "★"
 
@@ -424,18 +418,6 @@ def sec_oss(w, ctx, data):
     return 198, "".join(o)
 
 
-def sec_rate(w, ctx, data):
-    p = ctx.p
-    per_day = data["tokens"]["per_day"]
-    text = f"1 billion every {per_billion(per_day)}"
-    s = 5
-    o = [
-        head(P, "AI TOKENS I BURN", f"{human(per_day)} a day, 30 day average", p),
-        px_text(text, P, 42, s, p.ink, f"url(#{ctx.id}-sh)"),
-    ]
-    return 42 + 7 * s + 24, "".join(o)
-
-
 def sec_tokens(w, ctx, data):
     p, uid = ctx.p, ctx.id
     tk = data["tokens"]
@@ -453,6 +435,8 @@ def sec_tokens(w, ctx, data):
         o.append(T(P + nw + 26, ny + 7 * s / 2 + 5, f"≈ {human(t)} tokens", size=13, fill=p.mid))
     else:
         o.append(T(P, ny + 7 * s + 22, f"≈ {human(t)} tokens", size=12, fill=p.mid))
+    if tk.get("per_day"):
+        o.append(T(w - P, ny + 7 * s / 2 + 6, f"{to_fixed(tk['per_day'] / 1e9, 2)}B tokens/day", size=17, fill=p.ink, anchor="end"))
     ms = next_milestone(t)
     by = math.ceil((ny + 7 * s + (18 if w > 500 else 36)) / 3) * 3
     o.append(bar(P, by, w - 2 * P - 116, 15, t / ms, ctx))
@@ -498,7 +482,6 @@ def render(data):
     w = WIDTH
     secs = [
         sec_header(w, ctx, data),
-        *([sec_rate(w, ctx, data)] if data["tokens"].get("per_day") else []),
         sec_stack(w, ctx, data),
         sec_activity(w, ctx, data),
         two_col(w, ctx, data, sec_langs, sec_oss),
